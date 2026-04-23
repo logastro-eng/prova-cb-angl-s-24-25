@@ -25,10 +25,8 @@
 </head>
 <body class="bg-gray-50 font-sans text-gray-900">
   
-  <!-- Aquí es carregarà l'aplicació React -->
   <div id="root"></div>
 
-  <!-- El codi de l'aplicació -->
   <script type="text/babel" data-type="module">
     import React, { useState, useMemo, useEffect, useRef } from 'react';
     import { createRoot } from 'react-dom/client';
@@ -52,7 +50,7 @@
       } else if (interpretacioQuestions.includes(i)) {
         initialMapping[i] = DIMENSIONS[1];
       } else {
-        initialMapping[i] = DIMENSIONS[2]; // Per defecte
+        initialMapping[i] = DIMENSIONS[2]; 
       }
     }
 
@@ -60,13 +58,13 @@
       const [activeTab, setActiveTab] = useState('data');
       const fileInputRef = useRef(null);
 
-      // --- LOCAL STORAGE (Càrrega Inicial) ---
+      // --- LOCAL STORAGE ---
       const [students, setStudents] = useState(() => {
         const saved = localStorage.getItem('angles6e_students');
         if (saved) {
           try { return JSON.parse(saved); } catch (e) { console.error(e); }
         }
-        return []; // Buit per defecte per a no barrejar dades
+        return []; 
       });
 
       const [questionMapping, setQuestionMapping] = useState(() => {
@@ -80,7 +78,6 @@
       const [selectedStudentId, setSelectedStudentId] = useState(''); 
       const [pasteText, setPasteText] = useState('');
       
-      // --- LOCAL STORAGE (Desat Automàtic) ---
       useEffect(() => {
         localStorage.setItem('angles6e_students', JSON.stringify(students));
       }, [students]);
@@ -89,8 +86,25 @@
         localStorage.setItem('angles6e_mapping', JSON.stringify(questionMapping));
       }, [questionMapping]);
 
-      // --- MÈTODES DE DADES (IMPORT/EXPORT) ---
+      // --- CÀLCUL MÀXIMS PER DIMENSIÓ I MODALITAT ---
+      const dimMax = useMemo(() => {
+        const max = {
+          oral: { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 },
+          escrit: { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 },
+          total: { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 }
+        };
+        for (let i = 1; i <= 38; i++) {
+          const dim = questionMapping[i];
+          max.total[dim]++;
+          if (i <= 14) max.oral[dim]++; // Q 1-14 són Listening (Oral)
+          else max.escrit[dim]++;       // Q 15-38 són Text (Escrit)
+        }
+        return max;
+      }, [questionMapping]);
 
+      const getPct = (val, max) => max > 0 ? (val / max) * 100 : 0;
+
+      // --- MÈTODES IMPORT/EXPORT ---
       const exportData = () => {
         const dataStr = JSON.stringify({ students, questionMapping }, null, 2);
         const blob = new Blob([dataStr], { type: "application/json" });
@@ -118,11 +132,10 @@
           }
         };
         reader.readAsText(file);
-        event.target.value = ''; // Reset input
+        event.target.value = ''; 
       };
 
-      // --- MÈTODES DE GESTIÓ D'ALUMNES ---
-
+      // --- GESTIÓ D'ALUMNES ---
       const handleBulkImport = () => {
         if (!pasteText.trim()) return;
         const names = pasteText.split('\n').map(n => n.trim()).filter(n => n);
@@ -190,37 +203,42 @@
       };
 
       // --- CÀLCULS ESTADÍSTICS ---
-
       const calculateStudentScores = (student) => {
         const scores = {
-          blocks: { L1: 0, L2: 0, T1: 0, T2: 0 },
-          dimensions: { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 },
-          dimensionMax: { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 },
+          blocks: { L1: 0, L2: 0, T1: 0, T2: 0, oral: 0, escrita: 0 },
+          dimOral: { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 },
+          dimEscrit: { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 },
+          dimTotal: { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 },
           writingTotal: 0,
           totalMCQ: 0,
           totalAbsoluto: 0
         };
 
-        // MCQs
         for (let i = 1; i <= 38; i++) {
           const isCorrect = student.answers[i] === 1;
           const dim = questionMapping[i];
+          const isOral = i <= 14;
           
-          scores.dimensionMax[dim]++;
           if (isCorrect) {
-            scores.dimensions[dim]++;
+            scores.dimTotal[dim]++;
             scores.totalMCQ++;
             
-            if (i >= 1 && i <= 7) scores.blocks.L1++;
-            else if (i >= 8 && i <= 14) scores.blocks.L2++;
-            else if (i >= 15 && i <= 26) scores.blocks.T1++;
-            else if (i >= 27 && i <= 38) scores.blocks.T2++;
+            if (isOral) {
+              scores.dimOral[dim]++;
+              scores.blocks.oral++;
+              if (i <= 7) scores.blocks.L1++;
+              else scores.blocks.L2++;
+            } else {
+              scores.dimEscrit[dim]++;
+              scores.blocks.escrita++;
+              if (i <= 26) scores.blocks.T1++;
+              else scores.blocks.T2++;
+            }
           }
         }
 
-        // Writing
         scores.writingTotal = student.writing.adequacio + student.writing.lexic + student.writing.morfosintaxi;
-        scores.totalAbsoluto = scores.totalMCQ + scores.writingTotal; // Max 38 + 6 = 44
+        scores.totalAbsoluto = scores.totalMCQ + scores.writingTotal; // Max 44
 
         return scores;
       };
@@ -228,22 +246,29 @@
       const classStats = useMemo(() => {
         if (students.length === 0) return null;
         
+        let totalOral = 0, totalEscrita = 0, totalWrit = 0;
         let totalL1 = 0, totalL2 = 0, totalT1 = 0, totalT2 = 0;
-        let totalWrit = 0;
-        let dimScores = { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 };
+        let dimOralSum = { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 };
+        let dimEscritSum = { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 };
+        let dimTotalSum = { [DIMENSIONS[0]]: 0, [DIMENSIONS[1]]: 0, [DIMENSIONS[2]]: 0 };
         let questionFails = Array(38).fill(0);
         
         students.forEach(student => {
           const scores = calculateStudentScores(student);
+          totalOral += scores.blocks.oral;
+          totalEscrita += scores.blocks.escrita;
+          totalWrit += scores.writingTotal;
+          
           totalL1 += scores.blocks.L1;
           totalL2 += scores.blocks.L2;
           totalT1 += scores.blocks.T1;
           totalT2 += scores.blocks.T2;
-          totalWrit += scores.writingTotal;
-          
-          dimScores[DIMENSIONS[0]] += (scores.dimensions[DIMENSIONS[0]] / scores.dimensionMax[DIMENSIONS[0]]) * 100 || 0;
-          dimScores[DIMENSIONS[1]] += (scores.dimensions[DIMENSIONS[1]] / scores.dimensionMax[DIMENSIONS[1]]) * 100 || 0;
-          dimScores[DIMENSIONS[2]] += (scores.dimensions[DIMENSIONS[2]] / scores.dimensionMax[DIMENSIONS[2]]) * 100 || 0;
+
+          Object.keys(dimTotalSum).forEach(d => {
+            dimTotalSum[d] += scores.dimTotal[d];
+            dimOralSum[d] += scores.dimOral[d];
+            dimEscritSum[d] += scores.dimEscrit[d];
+          });
 
           for (let i = 1; i <= 38; i++) {
             if (student.answers[i] === 0) questionFails[i-1]++;
@@ -251,28 +276,42 @@
         });
 
         const num = students.length;
-        
-        // Preparar dades per a les preguntes més fallades
         const hardestQuestions = questionFails
-          .map((fails, index) => ({ question: index + 1, fails, percentFailed: ((fails/num)*100).toFixed(1), block: index < 14 ? 'Listening' : 'Reading' }))
+          .map((fails, index) => ({ question: index + 1, fails, percentFailed: ((fails/num)*100).toFixed(1), block: index < 14 ? 'Comp. Oral' : 'Comp. Escrita' }))
           .sort((a, b) => b.fails - a.fails)
           .slice(0, 10);
 
         return {
+          avgOral: totalOral / num,
+          avgEscrita: totalEscrita / num,
+          avgWrit: totalWrit / num,
+          
           avgL1: totalL1 / num,
           avgL2: totalL2 / num,
           avgT1: totalT1 / num,
           avgT2: totalT2 / num,
-          avgWrit: totalWrit / num,
-          avgDim0: dimScores[DIMENSIONS[0]] / num,
-          avgDim1: dimScores[DIMENSIONS[1]] / num,
-          avgDim2: dimScores[DIMENSIONS[2]] / num,
+
+          avgDimTotal: {
+            [DIMENSIONS[0]]: dimTotalSum[DIMENSIONS[0]] / num,
+            [DIMENSIONS[1]]: dimTotalSum[DIMENSIONS[1]] / num,
+            [DIMENSIONS[2]]: dimTotalSum[DIMENSIONS[2]] / num
+          },
+          avgDimOral: {
+            [DIMENSIONS[0]]: dimOralSum[DIMENSIONS[0]] / num,
+            [DIMENSIONS[1]]: dimOralSum[DIMENSIONS[1]] / num,
+            [DIMENSIONS[2]]: dimOralSum[DIMENSIONS[2]] / num
+          },
+          avgDimEscrit: {
+            [DIMENSIONS[0]]: dimEscritSum[DIMENSIONS[0]] / num,
+            [DIMENSIONS[1]]: dimEscritSum[DIMENSIONS[1]] / num,
+            [DIMENSIONS[2]]: dimEscritSum[DIMENSIONS[2]] / num
+          },
           hardestQuestions
         };
       }, [students, questionMapping]);
 
-      // --- RENDERITZACIÓ DE COMPONENTS ---
 
+      // --- RENDERITZACIÓ DE COMPONENTS ---
       const renderTabs = () => (
         <div className="flex border-b border-gray-200 bg-white sticky top-0 z-10 shadow-sm overflow-x-auto whitespace-nowrap">
           <button onClick={() => setActiveTab('data')} className={`flex-1 py-4 px-6 text-sm font-medium border-b-2 flex justify-center items-center gap-2 transition-colors ${activeTab === 'data' ? 'border-blue-600 text-blue-600 bg-blue-50/50' : 'border-transparent text-gray-500 hover:text-gray-700 hover:bg-gray-50'}`}>
@@ -293,8 +332,6 @@
       const renderDataTab = () => {
         return (
           <div className="p-6 space-y-6">
-            
-            {/* Save / Load Backup Panel */}
             <div className="bg-gradient-to-r from-blue-50 to-indigo-50 p-4 rounded-xl shadow-sm border border-blue-100 flex flex-col sm:flex-row items-center justify-between gap-4">
               <div>
                 <h3 className="font-semibold text-blue-900">Desar i Carregar Dades</h3>
@@ -311,7 +348,6 @@
               </div>
             </div>
 
-            {/* Bulk Import */}
             <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 flex flex-col lg:flex-row gap-4 items-start">
               <div className="flex-1 w-full">
                 <label className="block text-sm font-semibold text-gray-700 mb-2">Importar nous alumnes des d'Excel</label>
@@ -335,22 +371,19 @@
               </div>
             </div>
 
-            {/* Data Grid */}
             <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
               <div className="overflow-x-auto relative">
                 <table className="w-full text-sm text-left whitespace-nowrap">
                   <thead className="bg-gray-50 text-gray-600 uppercase text-xs font-bold border-b border-gray-200">
-                    {/* Grups Headers */}
                     <tr>
                       <th className="px-4 py-3 border-r bg-gray-100 sticky left-0 z-10 shadow-[2px_0_5px_-2px_rgba(0,0,0,0.1)] min-w-[200px]" rowSpan={2}>Alumne</th>
                       <th className="px-4 py-2 border-r text-center bg-blue-50 text-blue-800" colSpan={7}>Listening 1 (7)</th>
                       <th className="px-4 py-2 border-r text-center bg-blue-100 text-blue-800" colSpan={7}>Listening 2 (7)</th>
-                      <th className="px-4 py-2 border-r text-center bg-green-50 text-green-800" colSpan={12}>Text 1 (12)</th>
-                      <th className="px-4 py-2 border-r text-center bg-green-100 text-green-800" colSpan={12}>Text 2 (12)</th>
+                      <th className="px-4 py-2 border-r text-center bg-green-50 text-green-800" colSpan={12}>Reading 1 (12)</th>
+                      <th className="px-4 py-2 border-r text-center bg-green-100 text-green-800" colSpan={12}>Reading 2 (12)</th>
                       <th className="px-4 py-2 border-r text-center bg-purple-50 text-purple-800" colSpan={3}>Writing (Màx 2/u)</th>
                       <th className="px-4 py-2 text-center bg-gray-800 text-white" colSpan={5}>TOTALS</th>
                     </tr>
-                    {/* Preguntes Headers */}
                     <tr>
                       {Array.from({length: 38}, (_, i) => (
                         <th key={`th-q-${i}`} className="px-2 py-2 border-r border-b border-gray-200 text-center font-medium min-w-[36px] cursor-help" title={`Dimensió: ${questionMapping[i+1]}`}>
@@ -363,8 +396,8 @@
                       
                       <th className="px-3 py-2 border-r border-b text-center font-bold bg-gray-100">L1</th>
                       <th className="px-3 py-2 border-r border-b text-center font-bold bg-gray-100">L2</th>
-                      <th className="px-3 py-2 border-r border-b text-center font-bold bg-gray-100">T1</th>
-                      <th className="px-3 py-2 border-r border-b text-center font-bold bg-gray-100">T2</th>
+                      <th className="px-3 py-2 border-r border-b text-center font-bold bg-gray-100">R1</th>
+                      <th className="px-3 py-2 border-r border-b text-center font-bold bg-gray-100">R2</th>
                       <th className="px-3 py-2 border-b text-center font-bold bg-gray-800 text-white">WR</th>
                     </tr>
                   </thead>
@@ -386,7 +419,6 @@
                               />
                             </div>
                           </td>
-                          {/* Checkboxes de preguntes */}
                           {Array.from({length: 38}, (_, i) => (
                             <td key={`q-${student.id}-${i+1}`} className="px-1 py-1 border-r text-center">
                               <button
@@ -402,7 +434,6 @@
                             </td>
                           ))}
                           
-                          {/* Writing inputs */}
                           <td className="px-1 py-1 border-r bg-purple-50/30">
                             <input type="number" min="0" max="2" value={student.writing.adequacio} onChange={(e) => updateWriting(student.id, 'adequacio', e.target.value)} className="w-10 h-8 text-center border border-gray-300 rounded focus:ring-2 focus:ring-purple-400 outline-none mx-auto block font-semibold text-purple-900" />
                           </td>
@@ -413,7 +444,6 @@
                             <input type="number" min="0" max="2" value={student.writing.morfosintaxi} onChange={(e) => updateWriting(student.id, 'morfosintaxi', e.target.value)} className="w-10 h-8 text-center border border-gray-300 rounded focus:ring-2 focus:ring-purple-400 outline-none mx-auto block font-semibold text-purple-900" />
                           </td>
 
-                          {/* Totals */}
                           <td className="px-2 py-2 border-r text-center font-bold text-blue-700 bg-blue-50">{scores.blocks.L1}/7</td>
                           <td className="px-2 py-2 border-r text-center font-bold text-blue-700 bg-blue-50">{scores.blocks.L2}/7</td>
                           <td className="px-2 py-2 border-r text-center font-bold text-green-700 bg-green-50">{scores.blocks.T1}/12</td>
@@ -440,73 +470,95 @@
       const renderDashboardTab = () => {
         if (!classStats || students.length === 0) return <div className="p-12 text-center text-gray-500">No hi ha dades suficients per generar el tauler. Afegeix alumnes i puntuacions.</div>;
 
-        const blockData = [
-          { name: 'Listening 1', score: (classStats.avgL1 / 7) * 100 },
-          { name: 'Listening 2', score: (classStats.avgL2 / 7) * 100 },
-          { name: 'Text 1', score: (classStats.avgT1 / 12) * 100 },
-          { name: 'Text 2', score: (classStats.avgT2 / 12) * 100 },
+        const globalScoresData = [
+          { name: 'Comprensió Oral', score: (classStats.avgOral / 14) * 100 },
+          { name: 'Comprensió Escrita', score: (classStats.avgEscrita / 24) * 100 },
+          { name: 'Expressió Escrita', score: (classStats.avgWrit / 6) * 100 }
+        ];
+
+        const subBlocksData = [
+          { name: 'List. 1', score: (classStats.avgL1 / 7) * 100 },
+          { name: 'List. 2', score: (classStats.avgL2 / 7) * 100 },
+          { name: 'Read. 1', score: (classStats.avgT1 / 12) * 100 },
+          { name: 'Read. 2', score: (classStats.avgT2 / 12) * 100 },
           { name: 'Writing', score: (classStats.avgWrit / 6) * 100 }
         ];
 
         const radarData = [
-          { subject: 'Obtenció d\'inf.', A: classStats.avgDim0, fullMark: 100 },
-          { subject: 'Interpretació', A: classStats.avgDim1, fullMark: 100 },
-          { subject: 'Reflexió/Val.', A: classStats.avgDim2, fullMark: 100 },
+          { subject: 'Obtenció', A: getPct(classStats.avgDimTotal[DIMENSIONS[0]], dimMax.total[DIMENSIONS[0]]), fullMark: 100 },
+          { subject: 'Interpretació', A: getPct(classStats.avgDimTotal[DIMENSIONS[1]], dimMax.total[DIMENSIONS[1]]), fullMark: 100 },
+          { subject: 'Reflexió', A: getPct(classStats.avgDimTotal[DIMENSIONS[2]], dimMax.total[DIMENSIONS[2]]), fullMark: 100 },
+        ];
+
+        const detailData = [
+          {
+            name: 'Obtenció',
+            'C. Oral': getPct(classStats.avgDimOral[DIMENSIONS[0]], dimMax.oral[DIMENSIONS[0]]),
+            'C. Escrita': getPct(classStats.avgDimEscrit[DIMENSIONS[0]], dimMax.escrit[DIMENSIONS[0]])
+          },
+          {
+            name: 'Interpretació',
+            'C. Oral': getPct(classStats.avgDimOral[DIMENSIONS[1]], dimMax.oral[DIMENSIONS[1]]),
+            'C. Escrita': getPct(classStats.avgDimEscrit[DIMENSIONS[1]], dimMax.escrit[DIMENSIONS[1]])
+          },
+          {
+            name: 'Reflexió',
+            'C. Oral': getPct(classStats.avgDimOral[DIMENSIONS[2]], dimMax.oral[DIMENSIONS[2]]),
+            'C. Escrita': getPct(classStats.avgDimEscrit[DIMENSIONS[2]], dimMax.escrit[DIMENSIONS[2]])
+          }
         ];
 
         return (
           <div className="p-6 space-y-6">
             <h2 className="text-2xl font-bold text-gray-800">Rendiment Global de la Classe ({students.length} alumnes)</h2>
             
-            {/* KPI Cards */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
               <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-blue-500">
-                <p className="text-sm font-medium text-gray-500 uppercase">Mitjana Listening</p>
-                <p className="text-2xl font-bold text-blue-900 mt-1">
-                  {(((classStats.avgL1 + classStats.avgL2) / 14) * 100).toFixed(1)}%
+                <p className="text-sm font-medium text-gray-500 uppercase">Mitjana Comp. Oral</p>
+                <p className={`text-2xl font-bold mt-1 ${(classStats.avgOral / 14) >= 0.5 ? 'text-green-600' : 'text-red-600'}`}>
+                  {((classStats.avgOral / 14) * 100).toFixed(1)}%
                 </p>
               </div>
               <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-green-500">
-                <p className="text-sm font-medium text-gray-500 uppercase">Mitjana Reading</p>
-                <p className="text-2xl font-bold text-green-900 mt-1">
-                  {(((classStats.avgT1 + classStats.avgT2) / 24) * 100).toFixed(1)}%
+                <p className="text-sm font-medium text-gray-500 uppercase">Mitjana Comp. Escrita</p>
+                <p className={`text-2xl font-bold mt-1 ${(classStats.avgEscrita / 24) >= 0.5 ? 'text-green-600' : 'text-red-600'}`}>
+                  {((classStats.avgEscrita / 24) * 100).toFixed(1)}%
                 </p>
               </div>
               <div className="bg-white p-5 rounded-xl shadow-sm border border-gray-100 border-l-4 border-l-purple-500">
-                <p className="text-sm font-medium text-gray-500 uppercase">Mitjana Writing</p>
-                <p className="text-2xl font-bold text-purple-900 mt-1">
+                <p className="text-sm font-medium text-gray-500 uppercase">Mitjana Exp. Escrita</p>
+                <p className={`text-2xl font-bold mt-1 ${(classStats.avgWrit / 6) >= 0.5 ? 'text-green-600' : 'text-red-600'}`}>
                   {((classStats.avgWrit / 6) * 100).toFixed(1)}% <span className="text-sm text-gray-400 font-normal">({classStats.avgWrit.toFixed(1)}/6)</span>
                 </p>
               </div>
               <div className="bg-gray-800 p-5 rounded-xl shadow-sm border border-gray-700">
                 <p className="text-sm font-medium text-gray-400 uppercase">Mitjana Global de la Prova</p>
                 <p className="text-3xl font-bold text-white mt-1">
-                  {(((classStats.avgL1 + classStats.avgL2 + classStats.avgT1 + classStats.avgT2 + classStats.avgWrit) / 44) * 100).toFixed(1)}%
+                  {(((classStats.avgOral + classStats.avgEscrita + classStats.avgWrit) / 44) * 100).toFixed(1)}%
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Chart 1 */}
               <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                <h3 className="text-lg font-bold text-gray-700 mb-4">% d'Encerts per Bloc</h3>
+                <h3 className="text-lg font-bold text-gray-700 mb-4">Resultats Globals per Àmbit</h3>
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={blockData} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
-                      <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                      <XAxis type="number" domain={[0, 100]} />
-                      <YAxis dataKey="name" type="category" width={80} fontWeight="bold" />
+                    <BarChart data={globalScoresData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="name" />
+                      <YAxis domain={[0, 100]} />
                       <RechartsTooltip formatter={(value) => [typeof value === 'number' ? `${value.toFixed(1)}%` : value, 'Encert']} />
-                      <Bar dataKey="score" radius={[0, 4, 4, 0]}>
+                      <Bar dataKey="score" radius={[4, 4, 0, 0]}>
                         <LabelList 
                           dataKey="score" 
-                          position="right" 
+                          position="top" 
                           formatter={(val) => typeof val === 'number' ? `${val.toFixed(1)}%` : ''} 
                           fill="#4b5563" 
                           fontSize={12} 
                           fontWeight="bold" 
                         />
-                        {blockData.map((entry, index) => (
+                        {globalScoresData.map((entry, index) => (
                           <Cell key={`cell-${index}`} fill={entry.score >= 50 ? '#22c55e' : '#ef4444'} />
                         ))}
                       </Bar>
@@ -515,9 +567,8 @@
                 </div>
               </div>
 
-              {/* Chart 2 */}
               <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                <h3 className="text-lg font-bold text-gray-700 mb-4">Competències (Dimensions)</h3>
+                <h3 className="text-lg font-bold text-gray-700 mb-4">Perfil Competencial General</h3>
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
                     <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
@@ -544,6 +595,58 @@
               </div>
             </div>
 
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Nou Gràfic de Subapartats */}
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                <h3 className="text-lg font-bold text-gray-700 mb-4">Subapartats de la Prova</h3>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={subBlocksData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="name" fontSize={12} />
+                      <YAxis domain={[0, 100]} />
+                      <RechartsTooltip formatter={(value) => [typeof value === 'number' ? `${value.toFixed(1)}%` : value, 'Encert']} />
+                      <Bar dataKey="score" radius={[4, 4, 0, 0]}>
+                        <LabelList 
+                          dataKey="score" 
+                          position="top" 
+                          formatter={(val) => typeof val === 'number' ? `${val.toFixed(1)}%` : ''} 
+                          fill="#4b5563" 
+                          fontSize={11} 
+                          fontWeight="bold" 
+                        />
+                        {subBlocksData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.score >= 50 ? '#22c55e' : '#ef4444'} />
+                        ))}
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Desglossament Competencial (Oral vs Escrit) */}
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                <h3 className="text-lg font-bold text-gray-700 mb-4">Desglossament per Dimensió: Oral vs Escrit</h3>
+                <div className="h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={detailData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="name" />
+                      <YAxis domain={[0, 100]} />
+                      <RechartsTooltip formatter={(value) => [typeof value === 'number' ? `${value.toFixed(1)}%` : value, 'Encert']} />
+                      <Legend />
+                      <Bar dataKey="C. Oral" fill="#3b82f6" radius={[4, 4, 0, 0]}>
+                         <LabelList dataKey="C. Oral" position="top" formatter={(val) => typeof val === 'number' && val > 0 ? `${val.toFixed(1)}%` : ''} fill="#1d4ed8" fontSize={11} fontWeight="bold" />
+                      </Bar>
+                      <Bar dataKey="C. Escrita" fill="#f59e0b" radius={[4, 4, 0, 0]}>
+                         <LabelList dataKey="C. Escrita" position="top" formatter={(val) => typeof val === 'number' && val > 0 ? `${val.toFixed(1)}%` : ''} fill="#b45309" fontSize={11} fontWeight="bold" />
+                      </Bar>
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+
             {/* Hardest Questions */}
             <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
               <h3 className="text-lg font-bold text-gray-700 mb-4">Top 10 Preguntes Més Fallades</h3>
@@ -565,7 +668,6 @@
       const renderIndividualTab = () => {
         if (students.length === 0) return <div className="p-12 text-center text-gray-500">Afegeix alumnes primer.</div>;
 
-        // Verificar si l'alumne seleccionat segueix existint (per si ha estat eliminat)
         const currentStudentId = selectedStudentId && students.some(s => s.id === selectedStudentId)
           ? selectedStudentId 
           : students[0].id;
@@ -573,18 +675,42 @@
         const student = students.find(s => s.id === currentStudentId);
         const scores = calculateStudentScores(student);
 
-        const blockData = [
+        const globalScoresData = [
+          { name: 'Comp. Oral', Alumne: (scores.blocks.oral / 14) * 100, Classe: (classStats.avgOral / 14) * 100 },
+          { name: 'Comp. Escrita', Alumne: (scores.blocks.escrita / 24) * 100, Classe: (classStats.avgEscrita / 24) * 100 },
+          { name: 'Exp. Escrita', Alumne: (scores.writingTotal / 6) * 100, Classe: (classStats.avgWrit / 6) * 100 }
+        ];
+
+        const subBlocksData = [
           { name: 'List. 1', Alumne: (scores.blocks.L1 / 7) * 100, Classe: (classStats.avgL1 / 7) * 100 },
           { name: 'List. 2', Alumne: (scores.blocks.L2 / 7) * 100, Classe: (classStats.avgL2 / 7) * 100 },
-          { name: 'Text 1', Alumne: (scores.blocks.T1 / 12) * 100, Classe: (classStats.avgT1 / 12) * 100 },
-          { name: 'Text 2', Alumne: (scores.blocks.T2 / 12) * 100, Classe: (classStats.avgT2 / 12) * 100 },
+          { name: 'Read. 1', Alumne: (scores.blocks.T1 / 12) * 100, Classe: (classStats.avgT1 / 12) * 100 },
+          { name: 'Read. 2', Alumne: (scores.blocks.T2 / 12) * 100, Classe: (classStats.avgT2 / 12) * 100 },
           { name: 'Writing', Alumne: (scores.writingTotal / 6) * 100, Classe: (classStats.avgWrit / 6) * 100 }
         ];
 
         const radarData = [
-          { subject: 'Obtenció', Alumne: (scores.dimensions[DIMENSIONS[0]] / scores.dimensionMax[DIMENSIONS[0]]) * 100 || 0, Classe: classStats.avgDim0, fullMark: 100 },
-          { subject: 'Interpretació', Alumne: (scores.dimensions[DIMENSIONS[1]] / scores.dimensionMax[DIMENSIONS[1]]) * 100 || 0, Classe: classStats.avgDim1, fullMark: 100 },
-          { subject: 'Reflexió', Alumne: (scores.dimensions[DIMENSIONS[2]] / scores.dimensionMax[DIMENSIONS[2]]) * 100 || 0, Classe: classStats.avgDim2, fullMark: 100 },
+          { subject: 'Obtenció', Alumne: getPct(scores.dimTotal[DIMENSIONS[0]], dimMax.total[DIMENSIONS[0]]), Classe: getPct(classStats.avgDimTotal[DIMENSIONS[0]], dimMax.total[DIMENSIONS[0]]), fullMark: 100 },
+          { subject: 'Interpretació', Alumne: getPct(scores.dimTotal[DIMENSIONS[1]], dimMax.total[DIMENSIONS[1]]), Classe: getPct(classStats.avgDimTotal[DIMENSIONS[1]], dimMax.total[DIMENSIONS[1]]), fullMark: 100 },
+          { subject: 'Reflexió', Alumne: getPct(scores.dimTotal[DIMENSIONS[2]], dimMax.total[DIMENSIONS[2]]), Classe: getPct(classStats.avgDimTotal[DIMENSIONS[2]], dimMax.total[DIMENSIONS[2]]), fullMark: 100 },
+        ];
+
+        const detailData = [
+          {
+            name: 'Obtenció',
+            'C. Oral': getPct(scores.dimOral[DIMENSIONS[0]], dimMax.oral[DIMENSIONS[0]]),
+            'C. Escrita': getPct(scores.dimEscrit[DIMENSIONS[0]], dimMax.escrit[DIMENSIONS[0]])
+          },
+          {
+            name: 'Interpretació',
+            'C. Oral': getPct(scores.dimOral[DIMENSIONS[1]], dimMax.oral[DIMENSIONS[1]]),
+            'C. Escrita': getPct(scores.dimEscrit[DIMENSIONS[1]], dimMax.escrit[DIMENSIONS[1]])
+          },
+          {
+            name: 'Reflexió',
+            'C. Oral': getPct(scores.dimOral[DIMENSIONS[2]], dimMax.oral[DIMENSIONS[2]]),
+            'C. Escrita': getPct(scores.dimEscrit[DIMENSIONS[2]], dimMax.escrit[DIMENSIONS[2]])
+          }
         ];
 
         return (
@@ -600,7 +726,6 @@
               </select>
             </div>
 
-            {/* Global Student Score */}
             <div className="flex flex-col md:flex-row items-center justify-between bg-gradient-to-r from-blue-600 to-indigo-700 p-6 rounded-xl shadow-md text-white gap-4 text-center md:text-left">
               <div>
                 <h2 className="text-3xl font-bold">{student.name}</h2>
@@ -614,24 +739,27 @@
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                <h3 className="text-lg font-bold text-gray-700 mb-4">Alumne vs Classe (Blocs)</h3>
+                <h3 className="text-lg font-bold text-gray-700 mb-4">Àmbits: Alumne vs Classe</h3>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={blockData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                    <BarChart data={globalScoresData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
                       <CartesianGrid strokeDasharray="3 3" vertical={false} />
                       <XAxis dataKey="name" />
                       <YAxis domain={[0, 100]} />
                       <RechartsTooltip formatter={(value) => [typeof value === 'number' ? `${value.toFixed(1)}%` : value, '']} />
                       <Legend />
-                      <Bar dataKey="Alumne" fill="#3b82f6" radius={[4, 4, 0, 0]}>
+                      <Bar dataKey="Alumne" radius={[4, 4, 0, 0]}>
                         <LabelList 
                           dataKey="Alumne" 
                           position="top" 
                           formatter={(val) => typeof val === 'number' ? `${val.toFixed(1)}%` : ''} 
-                          fill="#1d4ed8" 
+                          fill="#4b5563" 
                           fontSize={12} 
                           fontWeight="bold" 
                         />
+                        {globalScoresData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.Alumne >= 50 ? '#22c55e' : '#ef4444'} />
+                        ))}
                       </Bar>
                       <Bar dataKey="Classe" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
                     </BarChart>
@@ -640,7 +768,7 @@
               </div>
 
               <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
-                <h3 className="text-lg font-bold text-gray-700 mb-4">Perfil Competencial</h3>
+                <h3 className="text-lg font-bold text-gray-700 mb-4">Perfil Competencial General</h3>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
@@ -664,6 +792,60 @@
                       <Legend />
                       <RechartsTooltip formatter={(value) => [typeof value === 'number' ? `${value.toFixed(1)}%` : value, '']} />
                     </RadarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Nou Gràfic de Subapartats Individual */}
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                <h3 className="text-lg font-bold text-gray-700 mb-4">Subapartats de la Prova: Alumne vs Classe</h3>
+                <div className="h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={subBlocksData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="name" fontSize={11} />
+                      <YAxis domain={[0, 100]} />
+                      <RechartsTooltip formatter={(value) => [typeof value === 'number' ? `${value.toFixed(1)}%` : value, '']} />
+                      <Legend />
+                      <Bar dataKey="Alumne" radius={[4, 4, 0, 0]}>
+                        <LabelList 
+                          dataKey="Alumne" 
+                          position="top" 
+                          formatter={(val) => typeof val === 'number' ? `${val.toFixed(1)}%` : ''} 
+                          fill="#4b5563" 
+                          fontSize={11} 
+                          fontWeight="bold" 
+                        />
+                        {subBlocksData.map((entry, index) => (
+                          <Cell key={`cell-${index}`} fill={entry.Alumne >= 50 ? '#22c55e' : '#ef4444'} />
+                        ))}
+                      </Bar>
+                      <Bar dataKey="Classe" fill="#cbd5e1" radius={[4, 4, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Desglossament Competencial Individual */}
+              <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                <h3 className="text-lg font-bold text-gray-700 mb-4">Desglossament per Dimensió: Oral vs Escrit (Alumne)</h3>
+                <div className="h-72">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={detailData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                      <XAxis dataKey="name" />
+                      <YAxis domain={[0, 100]} />
+                      <RechartsTooltip formatter={(value) => [typeof value === 'number' ? `${value.toFixed(1)}%` : value, 'Encert']} />
+                      <Legend />
+                      <Bar dataKey="C. Oral" fill="#3b82f6" radius={[4, 4, 0, 0]}>
+                         <LabelList dataKey="C. Oral" position="top" formatter={(val) => typeof val === 'number' && val > 0 ? `${val.toFixed(1)}%` : ''} fill="#1d4ed8" fontSize={11} fontWeight="bold" />
+                      </Bar>
+                      <Bar dataKey="C. Escrita" fill="#f59e0b" radius={[4, 4, 0, 0]}>
+                         <LabelList dataKey="C. Escrita" position="top" formatter={(val) => typeof val === 'number' && val > 0 ? `${val.toFixed(1)}%` : ''} fill="#b45309" fontSize={11} fontWeight="bold" />
+                      </Bar>
+                    </BarChart>
                   </ResponsiveContainer>
                 </div>
               </div>
@@ -709,7 +891,7 @@
               <div className="p-0 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-0">
                 {Array.from({length: 38}, (_, i) => {
                   const qId = i + 1;
-                  const blockName = qId <= 7 ? 'Listening 1' : qId <= 14 ? 'Listening 2' : qId <= 26 ? 'Text 1' : 'Text 2';
+                  const blockName = qId <= 7 ? 'Listening 1' : qId <= 14 ? 'Listening 2' : qId <= 26 ? 'Reading 1' : 'Reading 2';
                   return (
                     <div key={qId} className="flex items-center justify-between p-3 border-b border-r border-gray-100 hover:bg-gray-50">
                       <span className="font-medium text-gray-600 text-sm w-24">Q{qId} <span className="text-xs text-gray-400 font-normal ml-1">({blockName})</span></span>
